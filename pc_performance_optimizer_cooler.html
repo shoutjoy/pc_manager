@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PC Resource Guard & Thermal Optimizer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for real-time graphs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts: Inter & Nanum Gothic -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <!-- FontAwesome for hardware icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans KR', 'sans-serif'],
+                    },
+                    animation: {
+                        'spin-slow': 'spin 8s linear infinite',
+                        'spin-fast': 'spin 0.8s linear infinite',
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        @keyframes fan-rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .fan-spin {
+            animation: fan-rotate var(--fan-speed, 2s) linear infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans flex flex-col selection:bg-cyan-500/30">
+
+    <!-- Top Premium Navigation Bar -->
+    <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50 px-4 py-3 lg:px-8">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-gradient-to-tr from-cyan-500 to-emerald-500 p-2.5 rounded-xl shadow-lg shadow-cyan-500/10">
+                    <i class="fa-solid fa-microchip text-xl text-slate-950"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-extrabold tracking-tight bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 bg-clip-text text-transparent">
+                        PC RESOURCE GUARD
+                    </h1>
+                    <p class="text-xs text-slate-400">Thermal Optimizer & Performance Inspector v2.5</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-4">
+                <div class="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-sm">
+                    <button id="tab-btn-dash" onclick="switchTab('dash')" class="px-3 py-1.5 rounded-md font-medium transition-all duration-200 bg-slate-800 text-cyan-400 shadow-sm">
+                        <i class="fa-solid fa-chart-line mr-1.5"></i>대시보드
+                    </button>
+                    <button id="tab-btn-python" onclick="switchTab('python')" class="px-3 py-1.5 rounded-md font-medium text-slate-400 hover:text-white transition-all duration-200">
+                        <i class="fa-brands fa-python mr-1.5 text-yellow-500"></i>실제 PC용 파이썬 앱
+                    </button>
+                    <button id="tab-btn-guide" onclick="switchTab('guide')" class="px-3 py-1.5 rounded-md font-medium text-slate-400 hover:text-white transition-all duration-200">
+                        <i class="fa-solid fa-circle-info mr-1.5"></i>발열 케어 가이드
+                    </button>
+                </div>
+
+                <!-- Web Audio Toggle for fans -->
+                <button id="sound-toggle" onclick="toggleAudio()" class="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors border border-slate-700/50 flex items-center justify-center" title="입체적인 하드웨어 팬 소음 활성화">
+                    <i id="sound-icon" class="fa-solid fa-volume-mute text-rose-400"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 py-6 lg:px-8">
+        
+        <!-- Tab 1: Interactive Live Simulator Dashboard -->
+        <div id="tab-dash" class="space-y-6">
+            
+            <!-- System Alarm Banner (Hidden by default, shown when system is overheating) -->
+            <div id="temp-alert-banner" class="hidden bg-rose-950/40 border border-rose-500/30 text-rose-200 p-4 rounded-xl flex items-center justify-between gap-4 animate-pulse">
+                <div class="flex items-center gap-3">
+                    <div class="bg-rose-500 p-2 rounded-lg text-slate-950 animate-bounce">
+                        <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-rose-300">⚠️ 고온 경보: 시스템 온도가 임계치(80°C)를 넘었습니다!</h4>
+                        <p class="text-xs text-rose-200/80">현재 유해하거나 연산량이 급증한 고부하 프로세스로 인해 스로틀링 발생 위험이 있습니다. 아래 비정상 프로세스를 강제 종료하십시오.</p>
+                    </div>
+                </div>
+                <button onclick="emergencyCoolDown()" class="px-4 py-2 bg-rose-500 hover:bg-rose-600 active:scale-95 text-slate-950 font-bold rounded-lg text-xs transition-all uppercase shadow-lg shadow-rose-500/20">
+                    원클릭 긴급 쿨다운
+                </button>
+            </div>
+
+            <!-- Dashboard Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                <!-- Left panel: Hardware Monitoring Gauges -->
+                <div class="lg:col-span-5 space-y-6">
+                    <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative overflow-hidden shadow-xl">
+                        <div class="absolute top-0 left-0 w-1.5 h-full bg-cyan-500"></div>
+                        <h3 class="text-md font-bold text-slate-300 mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-gauge-high text-cyan-400"></i>실시간 하드웨어 텔레메트리
+                        </h3>
+
+                        <!-- 4 Essential Gauges Grid -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <!-- CPU Gauge -->
+                            <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 text-center relative">
+                                <span class="text-xs text-slate-400 font-semibold block mb-2">CPU 점유율</span>
+                                <div class="relative w-24 h-24 mx-auto flex items-center justify-center">
+                                    <svg class="w-full h-full transform -rotate-90">
+                                        <circle cx="48" cy="48" r="40" stroke="#1e293b" stroke-width="8" fill="transparent" />
+                                        <circle id="cpu-circle" cx="48" cy="48" r="40" stroke="#06b6d4" stroke-width="8" fill="transparent" stroke-dasharray="251.2" stroke-dashoffset="251.2" stroke-linecap="round" class="transition-all duration-700" />
+                                    </svg>
+                                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                        <span id="cpu-text" class="text-xl font-extrabold tracking-tight">0%</span>
+                                    </div>
+                                </div>
+                                <span id="cpu-status-badge" class="mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400">검사 중...</span>
+                            </div>
+
+                            <!-- RAM Gauge -->
+                            <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 text-center relative">
+                                <span class="text-xs text-slate-400 font-semibold block mb-2">RAM 사용량</span>
+                                <div class="relative w-24 h-24 mx-auto flex items-center justify-center">
+                                    <svg class="w-full h-full transform -rotate-90">
+                                        <circle cx="48" cy="48" r="40" stroke="#1e293b" stroke-width="8" fill="transparent" />
+                                        <circle id="ram-circle" cx="48" cy="48" r="40" stroke="#6366f1" stroke-width="8" fill="transparent" stroke-dasharray="251.2" stroke-dashoffset="251.2" stroke-linecap="round" class="transition-all duration-700" />
+                                    </svg>
+                                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                        <span id="ram-text" class="text-xl font-extrabold tracking-tight">0%</span>
+                                    </div>
+                                </div>
+                                <span id="ram-status-badge" class="mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400">대기 중...</span>
+                            </div>
+
+                            <!-- Temperature Gauge -->
+                            <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 text-center relative overflow-hidden">
+                                <span class="text-xs text-slate-400 font-semibold block mb-2">CPU 다이 온도</span>
+                                <div class="relative w-24 h-24 mx-auto flex items-center justify-center">
+                                    <svg class="w-full h-full transform -rotate-90">
+                                        <circle cx="48" cy="48" r="40" stroke="#1e293b" stroke-width="8" fill="transparent" />
+                                        <circle id="temp-circle" cx="48" cy="48" r="40" stroke="#f43f5e" stroke-width="8" fill="transparent" stroke-dasharray="251.2" stroke-dashoffset="251.2" stroke-linecap="round" class="transition-all duration-700" />
+                                    </svg>
+                                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                        <span id="temp-text" class="text-xl font-extrabold tracking-tight">35°C</span>
+                                    </div>
+                                </div>
+                                <span id="temp-status-badge" class="mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400">안정적</span>
+                            </div>
+
+                            <!-- Active Fan Cooler representation -->
+                            <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 flex flex-col justify-between items-center text-center relative">
+                                <span class="text-xs text-slate-400 font-semibold block mb-1">시스템 팬 속도</span>
+                                
+                                <div class="relative w-16 h-16 flex items-center justify-center my-1">
+                                    <!-- Rotating SVG Fan icon -->
+                                    <svg id="fan-svg" class="w-14 h-14 text-teal-400 fan-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M11.5 12a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0z" />
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 9.75l-4.5-4.5m13.5 13.5l-4.5-4.5m0-9l4.5-4.5m-13.5 13.5l4.5-4.5M12 2.25V5.25m0 13.5v3m-9.75-9.75h3m13.5 0h3" />
+                                    </svg>
+                                    <div class="absolute inset-0 bg-teal-400/5 rounded-full scale-125 pointer-events-none animate-pulse-slow"></div>
+                                </div>
+
+                                <div class="mt-1">
+                                    <span id="fan-rpm-text" class="text-sm font-bold tracking-tight block">1500 RPM</span>
+                                    <span id="fan-mode-badge" class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/10 text-teal-400">지능형 자동</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Manual Fan Controller -->
+                        <div class="mt-5 pt-4 border-t border-slate-800">
+                            <div class="flex items-center justify-between mb-2">
+                                <label for="fan-speed-range" class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-wind text-teal-400"></i> 수동 냉각 오버라이드 (쿨링팬 속도 조절)
+                                </label>
+                                <span id="fan-range-val" class="text-xs font-bold text-teal-400">자동 조절</span>
+                            </div>
+                            <div class="flex items-center gap-4">
+                                <span class="text-[10px] text-slate-500">정음</span>
+                                <input id="fan-speed-range" type="range" min="0" max="100" value="0" class="flex-grow h-2 bg-slate-950 rounded-lg appearance-none cursor-pointer accent-teal-400" oninput="handleFanOverride(this.value)">
+                                <span class="text-[10px] text-slate-500">최대 냉각</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- CPU Injector Stress Tester (To demonstrate cooling power) -->
+                    <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative overflow-hidden shadow-xl">
+                        <div class="absolute top-0 left-0 w-1.5 h-full bg-amber-500"></div>
+                        <h3 class="text-md font-bold text-slate-300 mb-2 flex items-center gap-2">
+                            <i class="fa-solid fa-fire-flame-simple text-amber-500"></i> 가상 부하 시뮬레이터 (Stress Test)
+                        </h3>
+                        <p class="text-xs text-slate-400 mb-4 leading-relaxed">
+                            사용자가 부하 및 발열 모의 테스팅을 진행할 수 있습니다. 백그라운드에 대용량 부하를 발생시키고, 어떻게 서멀 가드가 감지하는지 확인하세요.
+                        </p>
+                        <div class="flex flex-wrap gap-2.5">
+                            <button id="stress-btn" onclick="toggleStressTest()" class="flex-1 min-w-[120px] py-2.5 px-4 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:border-amber-500/50 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-gauge text-sm"></i> <span id="stress-btn-text">가상 Stress 부하 주입</span>
+                            </button>
+                            <button onclick="triggerVirusSimulation()" class="flex-grow py-2.5 px-4 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 hover:border-rose-500/50 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-bug text-sm"></i> 악성 채굴 프로그램 침투 (실험)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right panel: Active Process Manager -->
+                <div class="lg:col-span-7 space-y-6">
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col h-[520px]">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                            <div>
+                                <h3 class="text-md font-bold text-slate-200 flex items-center gap-2">
+                                    <i class="fa-solid fa-list-check text-indigo-400"></i> 프로세스 서멀 & 리소스 점검기
+                                </h3>
+                                <p class="text-xs text-slate-400 mt-0.5">자원을 대량 소모해 온도를 극도로 올리는 앱들을 정렬하고 제어할 수 있습니다.</p>
+                            </div>
+                            
+                            <!-- Search & Reset UI -->
+                            <div class="flex items-center gap-2">
+                                <input id="proc-search" type="text" placeholder="앱 이름 검색..." oninput="filterProcesses(this.value)" class="bg-slate-950 border border-slate-800 text-xs px-3 py-1.5 rounded-lg focus:outline-none focus:border-cyan-500 transition-colors w-36">
+                                <button onclick="resetSimulator()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold border border-slate-700/50 transition-colors" title="시뮬레이션 기본값 초기화">
+                                    <i class="fa-solid fa-rotate-right"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Main Table wrapper -->
+                        <div class="flex-grow overflow-y-auto custom-scrollbar my-4">
+                            <table class="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr class="text-slate-400 border-b border-slate-800/80 sticky top-0 bg-slate-900 z-10">
+                                        <th class="py-2.5 px-3">프로세스 명 (앱)</th>
+                                        <th class="py-2.5 px-2 text-center cursor-pointer hover:text-cyan-400" onclick="sortProcesses('cpu')">CPU <i class="fa-solid fa-sort-down ml-1 text-[10px]"></i></th>
+                                        <th class="py-2.5 px-2 text-center cursor-pointer hover:text-indigo-400" onclick="sortProcesses('ram')">RAM <i class="fa-solid fa-sort-down ml-1 text-[10px]"></i></th>
+                                        <th class="py-2.5 px-2 text-center cursor-pointer hover:text-rose-400" onclick="sortProcesses('temp')">서멀 부하 <i class="fa-solid fa-sort-down ml-1 text-[10px]"></i></th>
+                                        <th class="py-2.5 px-3 text-right">조치 (차단)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="process-list-body">
+                                    <!-- Dynamic Rows will be injected here via JavaScript -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- System Log Area -->
+                        <div class="border-t border-slate-800/80 pt-3 flex flex-col bg-slate-950/40 -mx-5 -mb-5 px-5 py-3 rounded-b-2xl">
+                            <span class="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+                                <span class="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span> 실시간 시스템 보안 로그
+                            </span>
+                            <div id="sys-log" class="text-[11px] font-mono text-cyan-400/90 h-16 overflow-y-auto space-y-1 custom-scrollbar">
+                                <div class="text-slate-500">[18:36:00] Optimizer initialized. Ready to inspect thermal anomalies...</div>
+                                <div class="text-slate-500">[18:36:02] CPU & RAM monitoring active (Scanning 8 background services).</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Analytical & Recommendation Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative shadow-md">
+                    <h4 class="font-bold text-sm text-slate-200 mb-2 flex items-center gap-2">
+                        <i class="fa-solid fa-microchip text-cyan-400"></i> 점유율-온도 상관관계 분석
+                    </h4>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        CPU와 RAM 소모량이 비약적으로 늘어나면 연산 칩셋 내부의 트랜지스터 스위칭 횟수가 급증하여 강한 전류가 흐릅니다. 이로 인해 주울 열(Joule Heating)이 발생하고, 쿨러 용량을 초과하는 부하가 생기면 시스템 쓰로틀링(Throttling)이 유발되어 PC 속도가 극단적으로 감소합니다.
+                    </p>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative shadow-md">
+                    <h4 class="font-bold text-sm text-slate-200 mb-2 flex items-center gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles text-emerald-400"></i> 스마트 자동 최적화 시스템
+                    </h4>
+                    <p class="text-xs text-slate-400 leading-relaxed mb-3">
+                        본 가상 앱의 냉각 최적화 기술은 80°C 이상 위험 온도가 감지되면 무단 백그라운드 악성 채굴 프로그램 및 고에너지 소모 프로세스를 자동 감지하여 우선 격리 및 자동 절전에 돌입시킵니다.
+                    </p>
+                    <div class="flex items-center justify-between text-xs bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                        <span>자동 발열 억제 상태</span>
+                        <span id="auto-defense-state" class="text-emerald-400 font-bold flex items-center gap-1">
+                            <i class="fa-solid fa-shield-halved"></i> 보호 중
+                        </span>
+                    </div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl relative shadow-md flex flex-col justify-between">
+                    <div>
+                        <h4 class="font-bold text-sm text-slate-200 mb-2 flex items-center gap-2">
+                            <i class="fa-solid fa-circle-exclamation text-amber-400"></i> 미점검 방치 시 발생되는 리스크
+                        </h4>
+                        <ul class="text-xs text-slate-400 space-y-1.5 list-disc pl-4 leading-relaxed">
+                            <li>하드웨어 노화 촉진 및 SSD 수명 감소</li>
+                            <li>메모리 누수로 인한 PC 블루스크린(BSOD) 유발</li>
+                            <li>게이밍 프레임 드랍(Stuttering) 및 버벅임 현상</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Tab 2: Native Python Code Guide -->
+        <div id="tab-python" class="hidden space-y-6">
+            <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                    <div>
+                        <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                            <i class="fa-brands fa-python text-yellow-500"></i> 실제 내 PC용 CPU/RAM 청소기 파이썬 코드
+                        </h2>
+                        <p class="text-sm text-slate-400 mt-1">
+                            실제 Windows 또는 macOS/Linux 환경에서 CPU 점유율이 너무 높거나 메모리 누수가 의심되는 프로그램을 콘솔에서 분석하고 종료시킬 수 있는 고성능 자동화 스크립트입니다.
+                        </p>
+                    </div>
+                    <button onclick="copyPythonCode()" class="px-4 py-2 bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-slate-950 font-bold rounded-xl text-xs transition-all flex items-center gap-2 self-start shadow-lg shadow-yellow-500/10 active:scale-95">
+                        <i class="fa-regular fa-copy text-sm"></i> 코드 복사하기
+                    </button>
+                </div>
+
+                <!-- Python Prereq info -->
+                <div class="bg-slate-950 border border-slate-800 p-4 rounded-xl mb-6">
+                    <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">스크립트 사용 방법 (간단한 3단계)</h4>
+                    <ol class="text-xs text-slate-400 space-y-2 list-decimal pl-4">
+                        <li>컴퓨터에 <span class="text-yellow-400">Python 3</span>가 설치되어 있어야 합니다.</li>
+                        <li>명령 프롬프트(cmd) 또는 터미널을 열고 리소스 스캔 라이브러리를 설치합니다: 
+                            <code class="bg-slate-900 text-cyan-400 px-2 py-0.5 rounded border border-slate-800 font-mono select-all">pip install psutil</code>
+                        </li>
+                        <li>아래 코드를 복사하여 <code class="text-emerald-400 font-mono">pc_guard.py</code> 파일로 저장한 뒤 실행합니다:
+                            <code class="bg-slate-900 text-cyan-400 px-2 py-0.5 rounded border border-slate-800 font-mono select-all">python pc_guard.py</code>
+                        </li>
+                    </ol>
+                </div>
+
+                <!-- Python code codeblock -->
+                <div class="relative bg-slate-950 border border-slate-800 rounded-xl overflow-hidden font-mono text-xs">
+                    <div class="flex items-center justify-between px-4 py-2 bg-slate-900 border-b border-slate-800">
+                        <span class="text-slate-400">pc_guard.py</span>
+                        <span class="text-[10px] text-slate-500">Python 3.8+ & psutil</span>
+                    </div>
+                    <pre class="p-4 overflow-x-auto text-emerald-400 leading-relaxed custom-scrollbar"><code id="python-code-content">import os
+import sys
+import time
+import psutil
+
+# 임계치 설정 (이 값 이상의 리소스를 사용하면 경고 및 종료 대상 리스트에 포함됩니다)
+CPU_LIMIT_PCT = 20.0   # CPU 사용량 20% 이상 기준
+RAM_LIMIT_MB = 800     # RAM 사용량 800MB 이상 기준
+
+def clear_screen():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def get_dangerous_processes():
+    critical_processes = []
+    
+    # 활성 프로세스 순회
+    for proc in psutil.process_iter(['pid', 'name', 'cpu_percent', 'memory_info']):
+        try:
+            # CPU 사용률 및 메모리 정보 가져오기
+            # interval 설정을 통해 더 정교한 측정을 할 수 있습니다.
+            cpu = proc.cpu_percent(interval=0.1)
+            mem_bytes = proc.memory_info().rss
+            mem_mb = mem_bytes / (1024 * 1024)
+            
+            # 위험 앱 탐지 로직 (CPU 또는 RAM 임계치가 높은 경우)
+            if cpu >= CPU_LIMIT_PCT or mem_mb >= RAM_LIMIT_MB:
+                critical_processes.append({
+                    'pid': proc.info['pid'],
+                    'name': proc.info['name'],
+                    'cpu': cpu,
+                    'ram': mem_mb
+                })
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+            
+    # CPU 점유 순으로 내림차순 정렬
+    critical_processes.sort(key=lambda x: x['cpu'], reverse=True)
+    return critical_processes
+
+def main():
+    while True:
+        clear_screen()
+        print("=" * 60)
+        print("  🚨 PC RESOURCE GUARD: CPU & RAM 실시간 최적화 가이드")
+        print("=" * 60)
+        print(f"  기준 설정: CPU 점유율 {CPU_LIMIT_PCT}% 이상 | RAM 사용 {RAM_LIMIT_MB}MB 이상")
+        print("=" * 60)
+        print("  현재 리소스를 비정상적으로 많이 사용하는 위험 의심 프로세스를 탐색 중...")
+        
+        processes = get_dangerous_processes()
+        
+        if not processes:
+            print("\n  ✅ 시스템 안정성 우수: 임계치를 초과하는 비정상적인 프로세스가 없습니다.")
+        else:
+            print("\n  ⚠️ 경고! 아래 리스트가 CPU/RAM 및 온도를 과도하게 증가시키고 있습니다:\n")
+            print(f"  {'PID':<8} | {'프로세스 명(App)':<25} | {'CPU (%)':<10} | {'RAM (MB)':<10}")
+            print("-" * 60)
+            for idx, p in enumerate(processes):
+                print(f"  {p['pid']:<8} | {p['name'][:24]:<25} | {p['cpu']:<10.1f} | {p['ram']:<10.1f}")
+            
+            print("\n  [조작 가이드]")
+            print("  1. 특정 앱을 강제 종료하고 싶으면 해당 [PID 번호]를 입력하세요.")
+            print("  2. 그대로 두고 실시간 재탐색을 원하면 [Enter]를 누르세요.")
+            print("  3. 프로그램을 종료하려면 [q]를 입력하세요.")
+            print("-" * 60)
+            
+            user_input = input("  선택 또는 명령 입력: ").strip()
+            
+            if user_input.lower() == 'q':
+                print("  프로그램을 종료합니다.")
+                break
+            elif user_input == '':
+                continue
+            
+            # 선택한 프로세스 킬하기(종료)
+            try:
+                target_pid = int(user_input)
+                target_proc = psutil.Process(target_pid)
+                proc_name = target_proc.name()
+                
+                # 강제종료 명령 실행
+                target_proc.terminate()
+                print(f"\n  ✅ 성공적으로 프로세스 [{proc_name}] (PID: {target_pid})를 종료하였습니다.")
+                time.sleep(2)
+            except ValueError:
+                print("\n  ❌ 올바른 숫자를 입력하세요.")
+                time.sleep(1.5)
+            except psutil.NoSuchProcess:
+                print("\n  ❌ 존재하지 않거나 이미 종료된 프로세스 PID입니다.")
+                time.sleep(1.5)
+            except psutil.AccessDenied:
+                print("\n  ❌ 권한이 부족하여 해당 프로세스를 종료할 수 없습니다. (관리자 권한 필요)")
+                time.sleep(2)
+        
+        time.sleep(1)
+
+if __name__ == '__main__':
+    main()</code></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab 3: Detailed Physical Thermal Care Guide -->
+        <div id="tab-guide" class="hidden space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Mechanical & Thermal Action Plan -->
+                <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+                    <h3 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
+                        <i class="fa-solid fa-screwdriver-wrench text-cyan-400"></i> 하드웨어 발열 해결 물리 솔루션
+                    </h3>
+                    <div class="space-y-4 text-xs text-slate-300">
+                        <div class="flex gap-3">
+                            <span class="bg-slate-950 text-cyan-400 font-bold px-3 py-1.5 h-8 rounded-lg flex items-center justify-center border border-slate-800">1</span>
+                            <div>
+                                <h4 class="font-bold text-slate-100 text-sm">주기적인 내부 먼지 청소</h4>
+                                <p class="text-slate-400 mt-1 leading-relaxed">노트북이나 데스크톱 내부에 쌓이는 먼지는 방열판(Heatsink)과 쿨링팬의 배기를 완전히 막는 가장 큰 원인입니다. 6개월에서 1년에 한 번 에어스프레이를 사용하여 배기구 먼지를 털어내세요.</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3">
+                            <span class="bg-slate-950 text-emerald-400 font-bold px-3 py-1.5 h-8 rounded-lg flex items-center justify-center border border-slate-800">2</span>
+                            <div>
+                                <h4 class="font-bold text-slate-100 text-sm">서멀구리스(Thermal Paste) 재도포</h4>
+                                <p class="text-slate-400 mt-1 leading-relaxed">CPU와 쿨러 사이에 발려진 서멀구리스는 시간이 지나면 딱딱하게 굳어 열전도 성능이 급격히 하락합니다. 2년 주기로 기존 서멀구리스를 아세톤으로 깨끗이 닦아낸 뒤 새 서멀구리스를 재도포하십시오.</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3">
+                            <span class="bg-slate-950 text-indigo-400 font-bold px-3 py-1.5 h-8 rounded-lg flex items-center justify-center border border-slate-800">3</span>
+                            <div>
+                                <h4 class="font-bold text-slate-100 text-sm">공기 역학 배치 및 거치대 사용</h4>
+                                <p class="text-slate-400 mt-1 leading-relaxed">노트북의 경우 흡입구가 바닥에 있는 경우가 많습니다. 바닥에서 띄워주는 미니 거치대를 활용하는 것만으로도 평균 흡기를 크게 높여 온도를 3~5°C 하락시킬 수 있습니다.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Operating System Settings for Power Savings -->
+                <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+                    <h3 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
+                        <i class="fa-solid fa-sliders text-indigo-400"></i> Windows OS 전원 관리 최적화 세팅
+                    </h3>
+                    <div class="space-y-4 text-xs text-slate-300">
+                        <div class="p-4 bg-slate-950 rounded-xl border border-slate-800">
+                            <h4 class="font-bold text-slate-100 text-sm flex items-center gap-2 mb-2">
+                                <i class="fa-solid fa-leaf text-emerald-400"></i> 최대 프로세서 상태 99% 세팅 (발열 마법의 해결책)
+                            </h4>
+                            <p class="text-slate-400 leading-relaxed mb-3">
+                                CPU의 일시적 터보부스트(과전압 연산)를 방지하여 게임 시 온도를 20도 가까이 급강하시키는 유명한 팁입니다. 성능 하락은 단 2%에 머물면서 발열 제어에는 최고의 효능을 보여줍니다.
+                            </p>
+                            <div class="bg-slate-900 p-2.5 rounded border border-slate-800/60 font-mono text-[11px] text-slate-300">
+                                윈도우 검색창에 '전원 관리 계획 편집' 입력 → 고급 전원 관리 설정 변경 → 프로세서 전원 관리 → 최대 프로세서 상태를 <span class="text-emerald-400 font-bold">99%</span>로 수정.
+                            </div>
+                        </div>
+                        
+                        <div class="p-4 bg-slate-950 rounded-xl border border-slate-800">
+                            <h4 class="font-bold text-slate-100 text-sm flex items-center gap-2 mb-1">
+                                <i class="fa-solid fa-memory text-indigo-400"></i> 대기 메모리(Standby Memory) 릴리즈
+                            </h4>
+                            <p class="text-slate-400 leading-relaxed">
+                                크롬이나 게임을 장시간 켜놓은 뒤 종료해도, RAM 영역의 '대기 메모리'가 해제되지 않아 계속 메모리 용량을 잡아먹는 현상이 있습니다. RAM 용량이 16GB 이하인 경우, 'EmptyStandbyList' 프로그램 또는 Windows RAM 세정 기능을 사용하는 것이 좋습니다.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Bottom Footer -->
+    <footer class="border-t border-slate-900 bg-slate-950 py-6 text-center text-xs text-slate-500">
+        <p>© 2026 PC Resource Guard & Thermal Security Inc. All rights reserved.</p>
+        <p class="mt-1">Designed for Web Browser Simulator. Contains embedded Python Code for real-world automation utility.</p>
+    </footer>
+
+    <script>
+        // Custom Audio Engine to generate fan sounds realistically using Web Audio API
+        let audioCtx = null;
+        let fanNoiseNode = null;
+        let fanFilterNode = null;
+        let biquadFilter = null;
+        let isAudioPlaying = false;
+
+        // Simulator State
+        let systemCpu = 12; // Base CPU
+        let systemRam = 24; // Base RAM in % (24% of 16GB)
+        let systemTemp = 38; // Base Temp
+        let fanSpeedPct = 25; // Base Fan Speed %
+        let fanOverrideActive = false;
+        let isStressTestRunning = false;
+        let isVirusAttackActive = false;
+
+        // Dynamic System Log queue
+        const maxLogCount = 10;
+        const sysLogs = [
+            "[18:36:00] Optimizer initialized. Ready to inspect thermal anomalies...",
+            "[18:36:02] CPU & RAM monitoring active (Scanning 8 background services)."
+        ];
+
+        // Core App Processes Mock Database
+        let processes = [
+            { id: 1, name: "Chrome Web Browser (42 tabs)", cpu: 8, ram: 2800, baseCpu: 8, baseRam: 2800, tempImpact: "보통", state: "정상" },
+            { id: 2, name: "Triple-A Action Game.exe (3D Realtime)", cpu: 65, ram: 4200, baseCpu: 65, baseRam: 4200, tempImpact: "매우 높음", state: "정상" },
+            { id: 3, name: "Background Crypto Miner (Trojan)", cpu: 45, ram: 180, baseCpu: 45, baseRam: 180, tempImpact: "극도로 위험", state: "의심됨" },
+            { id: 4, name: "Discord DiscordChatClient", cpu: 1.5, ram: 340, baseCpu: 1.5, baseRam: 340, tempImpact: "낮음", state: "정상" },
+            { id: 5, name: "System Idle Process (OS Core)", cpu: 0.1, ram: 16, baseCpu: 0.1, baseRam: 16, tempImpact: "없음", state: "시스템" },
+            { id: 6, name: "Premier Video Exporter & Render", cpu: 82, ram: 6500, baseCpu: 82, baseRam: 6500, tempImpact: "극도로 위험", state: "무거움" },
+            { id: 7, name: "Realtime AntiVirus Scanner Scan", cpu: 22, ram: 450, baseCpu: 22, baseRam: 450, tempImpact: "보통", state: "정상" },
+            { id: 8, name: "Steam Client Background Service", cpu: 0.8, ram: 180, baseCpu: 0.8, baseRam: 180, tempImpact: "낮음", state: "정상" }
+        ];
+
+        // Sort state
+        let currentSortKey = 'cpu';
+
+        window.onload = function() {
+            // Build Process list on load
+            renderProcesses();
+            
+            // Start Simulation loop every 1.5 seconds to feel alive and organic
+            setInterval(updateSystemState, 1500);
+            addLog("System telemetry running. Inspect CPU, RAM & Heat below.");
+        }
+
+        // Add Log to UI console
+        function addLog(text) {
+            const now = new Date();
+            const timeStr = `[${now.toTimeString().split(' ')[0]}]`;
+            sysLogs.unshift(`${timeStr} ${text}`);
+            if (sysLogs.length > maxLogCount) {
+                sysLogs.pop();
+            }
+            
+            const logContainer = document.getElementById("sys-log");
+            logContainer.innerHTML = sysLogs.map(log => {
+                if (log.includes("종료") || log.includes("킬") || log.includes("차단")) {
+                    return `<div class="text-rose-400 font-bold">${log}</div>`;
+                }
+                if (log.includes("정상") || log.includes("CoolDown") || log.includes("완료")) {
+                    return `<div class="text-emerald-400">${log}</div>`;
+                }
+                if (log.includes("경고") || log.includes("과부하") || log.includes("Miner")) {
+                    return `<div class="text-amber-400 animate-pulse">${log}</div>`;
+                }
+                return `<div class="text-slate-400">${log}</div>`;
+            }).join("");
+        }
+
+        function toggleAudio() {
+            if (!audioCtx) {
+                // Initialize Web Audio API
+                try {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    
+                    // Generate White Noise
+                    const bufferSize = 2 * audioCtx.sampleRate;
+                    const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                    const output = noiseBuffer.getChannelData(0);
+                    for (let i = 0; i < bufferSize; i++) {
+                        output[i] = Math.random() * 2 - 1;
+                    }
+                    
+                    fanNoiseNode = audioCtx.createBufferSource();
+                    fanNoiseNode.buffer = noiseBuffer;
+                    fanNoiseNode.loop = true;
+                    
+                    // Filter the noise to sound like a low fan hum (Lowpass + Bandpass combination)
+                    biquadFilter = audioCtx.createBiquadFilter();
+                    biquadFilter.type = 'lowpass';
+                    biquadFilter.frequency.value = 350; // Pitch of the fan
+                    
+                    // Create Gain Node to control Volume based on Fan RPM
+                    fanGainNode = audioCtx.createGain();
+                    fanGainNode.gain.value = 0.05; // Quiet background hum
+                    
+                    // Connect nodes
+                    fanNoiseNode.connect(biquadFilter);
+                    biquadFilter.connect(fanGainNode);
+                    fanGainNode.connect(audioCtx.destination);
+                    
+                    fanNoiseNode.start();
+                    isAudioPlaying = true;
+                    document.getElementById("sound-icon").className = "fa-solid fa-volume-high text-teal-400";
+                    addLog("오디오 활성화: 가상 하드웨어 쿨링팬 웅웅거림 주파수 송출 시작.");
+                } catch(e) {
+                    console.error("Audio Context Init Failed:", e);
+                }
+            } else {
+                if (isAudioPlaying) {
+                    audioCtx.suspend();
+                    isAudioPlaying = false;
+                    document.getElementById("sound-icon").className = "fa-solid fa-volume-mute text-rose-400";
+                    addLog("오디오 일시정지: 하드웨어 팬 소리를 음소거했습니다.");
+                } else {
+                    audioCtx.resume();
+                    isAudioPlaying = true;
+                    document.getElementById("sound-icon").className = "fa-solid fa-volume-high text-teal-400";
+                    addLog("오디오 해제: 팬 노이즈 시스템 재가동.");
+                }
+            }
+        }
+
+        // Adjust Fan audio frequency depending on RPM
+        function adjustFanAudioSpeed(speedPercent) {
+            if (audioCtx && isAudioPlaying && biquadFilter && fanGainNode) {
+                // Higher speed = Higher frequency hum & slightly louder volume
+                const freq = 200 + (speedPercent * 5); // 200Hz to 700Hz
+                const vol = 0.01 + (speedPercent * 0.0018); // Max volume limit
+                
+                biquadFilter.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                fanGainNode.gain.setValueAtTime(vol, audioCtx.currentTime);
+            }
+        }
+
+        // Core Engine to compute system metrics based on active processes
+        function updateSystemState() {
+            let totalCpu = 5; // Base OS idle overhead
+            let totalRamBytes = 2100; // Base background processes RAM
+            let totalTempFactor = 35; // Absolute baseline temp (Celsius)
+
+            // Random micro fluctuations to look realistic
+            const fluctuationCpu = (Math.random() * 4) - 2;
+            const fluctuationRam = (Math.random() * 80) - 40;
+            const fluctuationTemp = (Math.random() * 2) - 1;
+
+            // Compute total from active running simulated processes
+            processes.forEach(p => {
+                if (p.state !== "중단됨") {
+                    totalCpu += p.cpu;
+                    totalRamBytes += p.ram;
+                    
+                    // Temperature impact weight logic
+                    if (p.cpu > 60) totalTempFactor += 28;
+                    else if (p.cpu > 30) totalTempFactor += 15;
+                    else if (p.cpu > 10) totalTempFactor += 6;
+                    else if (p.cpu > 2) totalTempFactor += 1.5;
+                }
+            });
+
+            // Adjust values with boundaries
+            systemCpu = Math.max(2, Math.min(100, Math.round(totalCpu + fluctuationCpu)));
+            const ramPercentage = Math.round((totalRamBytes + fluctuationRam) / 16000 * 100);
+            systemRam = Math.max(12, Math.min(100, ramPercentage));
+            
+            // Temp logic balancing heat vs fan speed
+            let calculatedTemp = totalTempFactor + fluctuationTemp;
+            
+            // Fan cooling mechanism reduces temperature
+            const currentFanPercent = fanOverrideActive ? fanSpeedPct : Math.min(100, Math.max(20, systemCpu + (calculatedTemp - 40) * 1.5));
+            fanSpeedPct = Math.round(currentFanPercent);
+
+            // Compute actual temperature considering fan dissipation
+            const coolingPower = (fanSpeedPct / 100) * 20; // Fan can reduce up to 20°C from absolute heat potential
+            systemTemp = Math.max(30, Math.min(105, Math.round(calculatedTemp - coolingPower)));
+
+            // High temp safeguard triggers fan auto speed booster
+            if (systemTemp >= 80 && !fanOverrideActive) {
+                fanSpeedPct = 100; // Max out fan to prevent fire!
+                addLog("🚨 [경고] 과열 감지! 스마트 서멀 가드가 냉각팬을 100% 성능(최대 RPM)으로 강제 부스팅합니다.");
+            }
+
+            // Sync Web Audio Frequency if active
+            adjustFanAudioSpeed(fanSpeedPct);
+
+            // Apply to UI Gauges
+            updateGauges();
+            
+            // Randomly update process usage to simulate live apps working
+            simulateProcessFluctuations();
+        }
+
+        // Live App Performance Fluctuations
+        function simulateProcessFluctuations() {
+            processes.forEach(p => {
+                if (p.state !== "중단됨" && p.id !== 5) { // Skip idle
+                    const cpuDrift = (Math.random() * 6) - 3;
+                    const ramDrift = (Math.random() * 100) - 50;
+                    
+                    p.cpu = Math.max(p.baseCpu * 0.7, Math.min(p.baseCpu * 1.3, p.cpu + cpuDrift));
+                    p.ram = Math.round(Math.max(p.baseRam * 0.8, Math.min(p.baseRam * 1.2, p.ram + ramDrift)));
+                    
+                    // Update Temp severity category text
+                    if (p.cpu > 60) p.tempImpact = "위험";
+                    else if (p.cpu > 25) p.tempImpact = "보통";
+                    else p.tempImpact = "안정적";
+                }
+            });
+            renderProcesses();
+        }
+
+        // Update circular visual SVGs
+        function updateGauges() {
+            // CPU Circle
+            const cpuCircle = document.getElementById("cpu-circle");
+            const cpuText = document.getElementById("cpu-text");
+            const cpuStatus = document.getElementById("cpu-status-badge");
+            const cpuOffset = 251.2 - (251.2 * systemCpu) / 100;
+            cpuCircle.style.strokeDashoffset = cpuOffset;
+            cpuText.innerText = `${systemCpu}%`;
+            
+            if (systemCpu > 80) {
+                cpuCircle.style.stroke = "#f43f5e"; // Rose
+                cpuStatus.innerText = "심각한 과부하";
+                cpuStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-400";
+            } else if (systemCpu > 40) {
+                cpuCircle.style.stroke = "#f59e0b"; // Amber
+                cpuStatus.innerText = "멀티태스킹 중";
+                cpuStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400";
+            } else {
+                cpuCircle.style.stroke = "#06b6d4"; // Cyan
+                cpuStatus.innerText = "원활함";
+                cpuStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400";
+            }
+
+            // RAM Circle
+            const ramCircle = document.getElementById("ram-circle");
+            const ramText = document.getElementById("ram-text");
+            const ramStatus = document.getElementById("ram-status-badge");
+            const ramOffset = 251.2 - (251.2 * systemRam) / 100;
+            ramCircle.style.strokeDashoffset = ramOffset;
+            ramText.innerText = `${systemRam}%`;
+            
+            if (systemRam > 85) {
+                ramCircle.style.stroke = "#f43f5e";
+                ramStatus.innerText = "용량 한계 도달";
+                ramStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-400";
+            } else if (systemRam > 55) {
+                ramCircle.style.stroke = "#818cf8"; // Indigo Light
+                ramStatus.innerText = "사용량 높음";
+                ramStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-400";
+            } else {
+                ramCircle.style.stroke = "#6366f1"; // Indigo
+                ramStatus.innerText = "여유로움";
+                ramStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400";
+            }
+
+            // Temperature Circle
+            const tempCircle = document.getElementById("temp-circle");
+            const tempText = document.getElementById("temp-text");
+            const tempStatus = document.getElementById("temp-status-badge");
+            // Normalize temp representation mapping 30°C to 100°C into circle offset
+            const tempNorm = Math.min(100, Math.max(0, ((systemTemp - 30) / (100 - 30)) * 100));
+            const tempOffset = 251.2 - (251.2 * tempNorm) / 100;
+            tempCircle.style.strokeDashoffset = tempOffset;
+            tempText.innerText = `${systemTemp}°C`;
+
+            const alertBanner = document.getElementById("temp-alert-banner");
+            
+            if (systemTemp >= 80) {
+                tempCircle.style.stroke = "#f43f5e";
+                tempStatus.innerText = "위험 (쓰로틀링)";
+                tempStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-400";
+                alertBanner.classList.remove("hidden");
+            } else if (systemTemp >= 60) {
+                tempCircle.style.stroke = "#f59e0b";
+                tempStatus.innerText = "경고 (따뜻함)";
+                tempStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400";
+                alertBanner.classList.add("hidden");
+            } else {
+                tempCircle.style.stroke = "#10b981"; // Emerald
+                tempStatus.innerText = "안전함 (차가움)";
+                tempStatus.className = "mt-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400";
+                alertBanner.classList.add("hidden");
+            }
+
+            // Fan Speed Spin and RPM
+            const rpm = Math.round(800 + (fanSpeedPct * 45)); // Map 0-100% to 800 - 5300 RPM
+            document.getElementById("fan-rpm-text").innerText = `${rpm} RPM`;
+            
+            const fanSvg = document.getElementById("fan-svg");
+            // Set rotation animation duration in CSS variables dynamically
+            if (fanSpeedPct === 0) {
+                fanSvg.style.setProperty("--fan-speed", "0s");
+                document.getElementById("fan-mode-badge").innerText = "정지 상태";
+                document.getElementById("fan-mode-badge").className = "inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400";
+            } else {
+                const duration = Math.max(0.12, 2.5 - (fanSpeedPct * 0.024)); // Map 0-100% to 2.5s - 0.12s loop
+                fanSvg.style.setProperty("--fan-speed", `${duration}s`);
+                
+                if (fanOverrideActive) {
+                    document.getElementById("fan-mode-badge").innerText = "수동 제어 중";
+                    document.getElementById("fan-mode-badge").className = "inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400";
+                } else {
+                    document.getElementById("fan-mode-badge").innerText = fanSpeedPct > 80 ? "최대 냉각 가동" : "지능형 자동";
+                    document.getElementById("fan-mode-badge").className = fanSpeedPct > 80 ? "inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-400" : "inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/10 text-teal-400";
+                }
+            }
+        }
+
+        // Draw the dynamic table of processes
+        function renderProcesses() {
+            const body = document.getElementById("process-list-body");
+            const filterText = document.getElementById("proc-search").value.toLowerCase();
+            
+            // Filter
+            let filtered = processes.filter(p => p.name.toLowerCase().includes(filterText));
+
+            // Sort
+            filtered.sort((a, b) => {
+                if (currentSortKey === 'cpu') return b.cpu - a.cpu;
+                if (currentSortKey === 'ram') return b.ram - a.ram;
+                if (currentSortKey === 'temp') {
+                    const impactWeight = { "극도로 위험": 4, "위험": 3, "무거움": 2.5, "보통": 2, "낮음": 1, "없음": 0 };
+                    return (impactWeight[b.tempImpact] || 0) - (impactWeight[a.tempImpact] || 0);
+                }
+                return 0;
+            });
+
+            if (filtered.length === 0) {
+                body.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="py-12 text-center text-slate-500 text-xs">
+                            <i class="fa-solid fa-magnifying-glass text-lg mb-2 block"></i>
+                            검색 조건에 맞는 실행 중인 앱이 없습니다.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            body.innerHTML = filtered.map(p => {
+                let statusBadge = '';
+                let tempBadge = '';
+                let rowStyle = '';
+
+                // Style based on state
+                if (p.state === "중단됨") {
+                    statusBadge = `<span class="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-500 font-bold">강제종료됨</span>`;
+                    tempBadge = `<span class="text-slate-600">-</span>`;
+                    rowStyle = 'opacity-40 line-through';
+                } else {
+                    if (p.state === "의심됨") {
+                        statusBadge = `<span class="px-1.5 py-0.5 text-[10px] rounded bg-rose-500/10 text-rose-400 font-bold animate-pulse">악성 의심</span>`;
+                    } else if (p.state === "무거움") {
+                        statusBadge = `<span class="px-1.5 py-0.5 text-[10px] rounded bg-amber-500/10 text-amber-400 font-bold">초고해상도 작업</span>`;
+                    } else if (p.state === "시스템") {
+                        statusBadge = `<span class="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300 font-medium">OS 핵심</span>`;
+                    } else {
+                        statusBadge = `<span class="px-1.5 py-0.5 text-[10px] rounded bg-emerald-500/10 text-emerald-400">정상 가동</span>`;
+                    }
+
+                    // Temp Badge
+                    if (p.tempImpact === "극도로 위험" || p.tempImpact === "위험") {
+                        tempBadge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400"><i class="fa-solid fa-temperature-arrow-up mr-1"></i>${p.tempImpact}</span>`;
+                    } else if (p.tempImpact === "보통" || p.tempImpact === "무거움") {
+                        tempBadge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400">${p.tempImpact}</span>`;
+                    } else {
+                        tempBadge = `<span class="text-slate-400 text-[10px]">${p.tempImpact}</span>`;
+                    }
+                }
+
+                // Render Action Button
+                let actionBtn = '';
+                if (p.state === "중단됨") {
+                    actionBtn = `<button onclick="restartProcess(${p.id})" class="px-2.5 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-bold rounded-lg transition-colors text-[10px]">재실행</button>`;
+                } else if (p.state === "시스템") {
+                    actionBtn = `<span class="text-[10px] text-slate-500 select-none">종료 불가능</span>`;
+                } else {
+                    actionBtn = `<button onclick="killProcess(${p.id})" class="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold rounded-lg transition-colors text-[10px] hover:shadow-sm"><i class="fa-solid fa-power-off mr-1"></i>강제종료</button>`;
+                }
+
+                return `
+                    <tr class="border-b border-slate-800/40 hover:bg-slate-900/40 transition-colors ${rowStyle}">
+                        <td class="py-3 px-3">
+                            <div class="font-semibold text-slate-200">${p.name}</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                                PID: ${p.id * 1024 + 112} | 상태: ${statusBadge}
+                            </div>
+                        </td>
+                        <td class="py-3 px-2 text-center font-bold text-cyan-400">${p.state === "중단됨" ? "0" : p.cpu.toFixed(1)}%</td>
+                        <td class="py-3 px-2 text-center font-medium text-indigo-300">${p.state === "중단됨" ? "0" : (p.ram / 1024).toFixed(2)} GB</td>
+                        <td class="py-3 px-2 text-center">${tempBadge}</td>
+                        <td class="py-3 px-3 text-right">${actionBtn}</td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        // Kill a process
+        function killProcess(id) {
+            const proc = processes.find(p => p.id === id);
+            if (proc) {
+                proc.state = "중단됨";
+                proc.cpu = 0;
+                proc.ram = 0;
+                
+                // Audio Feedback
+                playBeep(220, 0.1); 
+
+                addLog(`[프로세스 차단] '${proc.name}' 앱의 CPU/RAM 점유를 완전히 끊고 프로세스를 강제 종료했습니다.`);
+                
+                // Recalculate right away
+                updateSystemState();
+                renderProcesses();
+            }
+        }
+
+        // Restart simulated process
+        function restartProcess(id) {
+            const proc = processes.find(p => p.id === id);
+            if (proc) {
+                proc.state = (id === 3) ? "의심됨" : ((id === 6) ? "무거움" : "정상");
+                proc.cpu = proc.baseCpu;
+                proc.ram = proc.baseRam;
+                
+                playBeep(440, 0.08);
+
+                addLog(`[프로세스 기동] '${proc.name}' 앱을 사용자 요청에 의해 안전 모드로 재시작 시켰습니다.`);
+                
+                updateSystemState();
+                renderProcesses();
+            }
+        }
+
+        // One-click emergency cooldown terminates all heavy resource-hog processes
+        function emergencyCoolDown() {
+            addLog("⚡ [긴급 대응] 긴급 원클릭 쿨다운을 작동합니다! 유해/고부하 비시스템 프로세스를 일괄 강제 종료합니다.");
+            processes.forEach(p => {
+                if (p.state !== "시스템" && (p.cpu > 25 || p.state === "의심됨" || p.state === "무거움")) {
+                    p.state = "중단됨";
+                    p.cpu = 0;
+                    p.ram = 0;
+                }
+            });
+            
+            // Override fan speed to 100% manually for a short duration
+            handleFanOverride(100);
+            setTimeout(() => {
+                // Return to normal automatic mode after cooling down
+                handleFanOverride(0);
+                addLog("🌬️ [CoolDown 완료] 시스템 온도가 안정권으로 진입하여 팬 속도를 표준 지능형 모드로 전환합니다.");
+            }, 6000);
+
+            playBeep(660, 0.3);
+            updateSystemState();
+            renderProcesses();
+        }
+
+        // Sort processes
+        function sortProcesses(key) {
+            currentSortKey = key;
+            addLog(`정렬 필터 변경: ${key.toUpperCase()} 오름차순/내림차순 정렬 완료.`);
+            renderProcesses();
+        }
+
+        // Search processes input filter
+        function filterProcesses() {
+            renderProcesses();
+        }
+
+        // Reset Simulator Database
+        function resetSimulator() {
+            processes = [
+                { id: 1, name: "Chrome Web Browser (42 tabs)", cpu: 8, ram: 2800, baseCpu: 8, baseRam: 2800, tempImpact: "보통", state: "정상" },
+                { id: 2, name: "Triple-A Action Game.exe (3D Realtime)", cpu: 65, ram: 4200, baseCpu: 65, baseRam: 4200, tempImpact: "매우 높음", state: "정상" },
+                { id: 3, name: "Background Crypto Miner (Trojan)", cpu: 45, ram: 180, baseCpu: 45, baseRam: 180, tempImpact: "극도로 위험", state: "의심됨" },
+                { id: 4, name: "Discord DiscordChatClient", cpu: 1.5, ram: 340, baseCpu: 1.5, baseRam: 340, tempImpact: "낮음", state: "정상" },
+                { id: 5, name: "System Idle Process (OS Core)", cpu: 0.1, ram: 16, baseCpu: 0.1, baseRam: 16, tempImpact: "없음", state: "시스템" },
+                { id: 6, name: "Premier Video Exporter & Render", cpu: 82, ram: 6500, baseCpu: 82, baseRam: 6500, tempImpact: "극도로 위험", state: "무거움" },
+                { id: 7, name: "Realtime AntiVirus Scanner Scan", cpu: 22, ram: 450, baseCpu: 22, baseRam: 450, tempImpact: "보통", state: "정상" },
+                { id: 8, name: "Steam Client Background Service", cpu: 0.8, ram: 180, baseCpu: 0.8, baseRam: 180, tempImpact: "낮음", state: "정상" }
+            ];
+            isStressTestRunning = false;
+            isVirusAttackActive = false;
+            document.getElementById("stress-btn-text").innerText = "가상 Stress 부하 주입";
+            document.getElementById("stress-btn").className = "flex-1 min-w-[120px] py-2.5 px-4 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:border-amber-500/50 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2";
+            
+            addLog("🔄 시뮬레이터 데이터베이스 및 쿨링 모듈이 공장 출하 초기 사양으로 리셋되었습니다.");
+            updateSystemState();
+            renderProcesses();
+        }
+
+        // Manual Fan Override slider
+        function handleFanOverride(value) {
+            const val = parseInt(value);
+            const text = document.getElementById("fan-range-val");
+            
+            if (val === 0) {
+                fanOverrideActive = false;
+                text.innerText = "자동 조절";
+                text.className = "text-xs font-bold text-teal-400";
+                addLog("팬 속도 수동 제어를 해제하고 바이오스(BIOS) 위임 지능형 쿨링으로 환원합니다.");
+            } else {
+                fanOverrideActive = true;
+                fanSpeedPct = val;
+                text.innerText = `수동: ${val}%`;
+                text.className = "text-xs font-bold text-amber-400";
+                addLog(`[Fan Speed Override] 팬 전압 수동 조절 활성화 -> ${val}% (강제 풍량 배기).`);
+            }
+            updateSystemState();
+        }
+
+        // Stress Test Injector Toggle
+        function toggleStressTest() {
+            const btn = document.getElementById("stress-btn");
+            const btnText = document.getElementById("stress-btn-text");
+
+            if (!isStressTestRunning) {
+                isStressTestRunning = true;
+                btnText.innerText = "가상 Stress 중단";
+                btn.className = "flex-1 min-w-[120px] py-2.5 px-4 bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border border-rose-500/50 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 animate-pulse";
+                
+                // Inject fake stress load into existing apps or system idle
+                processes.forEach(p => {
+                    if (p.state !== "중단됨") {
+                        p.cpu += 15; // Spike everything
+                    }
+                });
+                addLog("🔥 [가상 부하 발생] CPU 스트레스 하중 주입 중... 온도 센서가 급격히 데워지기 시작합니다!");
+            } else {
+                isStressTestRunning = false;
+                btnText.innerText = "가상 Stress 부하 주입";
+                btn.className = "flex-1 min-w-[120px] py-2.5 px-4 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:border-amber-500/50 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2";
+                
+                // Reduce
+                processes.forEach(p => {
+                    if (p.state !== "중단됨") {
+                        p.cpu = Math.max(p.baseCpu, p.cpu - 15);
+                    }
+                });
+                addLog("❄️ 가상 스트레스 벤치마크 테스트 주입이 중단되었습니다. 연산 에너지가 서서히 식어갑니다.");
+            }
+            updateSystemState();
+            renderProcesses();
+        }
+
+        // Simulate Virus/Trojan Miner Injection
+        function triggerVirusSimulation() {
+            // Find existing background miner or add a high CPU app
+            const minerIdx = processes.findIndex(p => p.id === 3);
+            if (minerIdx !== -1 && processes[minerIdx].state === "중단됨") {
+                processes[minerIdx].state = "의심됨";
+                processes[minerIdx].cpu = 60;
+                processes[minerIdx].ram = 250;
+                addLog("😈 [악성 침투 실험] 백그라운드 불법 채굴 트로이젠이 활성화되어 CPU 코어를 은밀히 좀먹기 시작했습니다!");
+            } else {
+                // If already running or missing, boost its load
+                processes.push({
+                    id: processes.length + 1,
+                    name: `Malware.Miner_v${Math.floor(Math.random()*900+100)}.exe`,
+                    cpu: 75,
+                    ram: 450,
+                    baseCpu: 75,
+                    baseRam: 450,
+                    tempImpact: "극도로 위험",
+                    state: "의심됨"
+                });
+                addLog("😈 [악성 침투 실험] 신종 백그라운드 좀비 마이너 앱이 시스템 권한을 획득하고 CPU 자원을 독차지하기 시작했습니다.");
+            }
+            updateSystemState();
+            renderProcesses();
+        }
+
+        // Audio Beep Helper
+        function playBeep(freq, duration) {
+            if (audioCtx && isAudioPlaying) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.type = "sine";
+                osc.frequency.value = freq;
+                
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            }
+        }
+
+        // UI Navigation Control
+        function switchTab(tabId) {
+            const tabs = ['dash', 'python', 'guide'];
+            tabs.forEach(t => {
+                const tabEl = document.getElementById(`tab-${t}`);
+                const btnEl = document.getElementById(`tab-btn-${t}`);
+                
+                if (t === tabId) {
+                    tabEl.classList.remove('hidden');
+                    btnEl.className = "px-3 py-1.5 rounded-md font-medium transition-all duration-200 bg-slate-800 text-cyan-400 shadow-sm";
+                } else {
+                    tabEl.classList.add('hidden');
+                    btnEl.className = "px-3 py-1.5 rounded-md font-medium text-slate-400 hover:text-white transition-all duration-200";
+                }
+            });
+            
+            if (tabId === 'python') {
+                addLog("파이썬 연동용 소스코드 전송 탭 진입. 실제 PC 클라이언트 개발용 스크립트입니다.");
+            } else if (tabId === 'guide') {
+                addLog("물리 방열 및 서멀 도포 지침 가이드 탭 진입.");
+            }
+        }
+
+        // Copy Python code to clipboard via older reliable command for safety inside iframes
+        function copyPythonCode() {
+            const codeText = document.getElementById("python-code-content").innerText;
+            
+            // Create a temporary hidden textarea
+            const textarea = document.createElement("textarea");
+            textarea.value = codeText;
+            textarea.style.position = "fixed";  // Avoid scrolling to bottom
+            document.body.appendChild(textarea);
+            textarea.select();
+            
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    addLog("📋 [클립보드 성공] 실제 PC 제어용 Python 클라이언트 스크립트가 복사되었습니다!");
+                    
+                    // Show small notification box on screen
+                    const toast = document.createElement("div");
+                    toast.className = "fixed bottom-5 right-5 bg-emerald-500 text-slate-950 font-bold px-4 py-3 rounded-xl shadow-2xl transition-all duration-300 transform translate-y-0 text-xs z-[100] flex items-center gap-2";
+                    toast.innerHTML = `<i class="fa-solid fa-circle-check"></i> Python 코드가 클립보드에 복사되었습니다!`;
+                    document.body.appendChild(toast);
+                    
+                    setTimeout(() => {
+                        toast.style.opacity = '0';
+                        setTimeout(() => toast.remove(), 500);
+                    }, 3000);
+                } else {
+                    throw new Error("Copy failed");
+                }
+            } catch (err) {
+                console.error("복사 오류 발생:", err);
+                addLog("❌ [복사 실패] 브라우저 보안 제약으로 인해 자동 복사가 차단되었습니다. 마우스 드래그로 직접 복사하십시오.");
+            } finally {
+                document.body.removeChild(textarea);
+            }
+        }
+    </script>
+</body>
+</html>

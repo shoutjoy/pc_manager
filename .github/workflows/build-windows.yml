@@ -1,0 +1,48 @@
+# PR / push 시 Windows에서 PyInstaller 로 단일 실행 파일 빌드 후 아티팩트 업로드
+name: Build PC Resource Guard (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - "**.md"
+      - ".gitignore"
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  pyinstaller-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Build exe (PyInstaller)
+        shell: pwsh
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name PC_Resource_Guard --hidden-import psutil._pswindows pc_monitor_optimizer.py
+
+      - name: Upload executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PC_Resource_Guard-Windows-x64
+          path: dist/PC_Resource_Guard.exe
+          if-no-files-found: error
